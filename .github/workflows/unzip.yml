@@ -1,0 +1,32 @@
+name: Unzip project
+on: workflow_dispatch
+permissions:
+  contents: write
+  actions: write
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip
+        run: |
+          Z=$(ls *.zip | head -n1)
+          unzip -q "$Z" -d tmp
+          rm -rf tmp/__MACOSX
+          SRC=tmp
+          if [ "$(ls tmp | wc -l)" = 1 ]; then SRC="tmp/$(ls tmp)"; fi
+          rm -rf "$SRC/.github"
+          rm "$Z"
+          cp -r "$SRC"/. .
+          rm -rf tmp
+      - name: Commit
+        run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "unzip project" || true
+          git push
+      - name: Start release
+        run: gh workflow run release.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
