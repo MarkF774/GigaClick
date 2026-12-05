@@ -96,7 +96,9 @@ class ClickService : AccessibilityService() {
                 if (p.stopAfterSec > 0 && SystemClock.elapsedRealtime() - t0 >= p.stopAfterSec * 1000L) return
                 val b = GestureDescription.Builder()
                 for (s in g) {
-                    b.addStroke(GestureDescription.StrokeDescription(s.buildPath(jit(), jit()), 0, tj((s.durationMs / sp).toLong()).coerceIn(1, 60000)))
+                    val off = if (s.withPrev) (s.startMs / sp).toLong().coerceIn(0L, 59000L) else 0L
+                    val dur = tj((s.durationMs / sp).toLong()).coerceIn(1L, 60000L - off)
+                    b.addStroke(GestureDescription.StrokeDescription(s.buildPath(jit(), jit()), off, dur))
                 }
                 val ok = dispatch(b.build())
                 if (!ok) delay(50)
@@ -116,13 +118,16 @@ class ClickService : AccessibilityService() {
         if (!ok && c.isActive) c.resume(false)
     }
 
-    /** Повтор одного записанного касания в приложение под оверлеем. */
-    fun inject(s: Step, done: () -> Unit) {
+    /** Повтор записанной группы касаний (в т.ч. мультитач) в приложение под оверлеем. */
+    fun inject(steps: List<Step>, done: () -> Unit) {
         scope.launch {
-            val g = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(s.buildPath(), 0, s.durationMs.toLong().coerceIn(1, 60000)))
-                .build()
-            dispatch(g)
+            val b = GestureDescription.Builder()
+            steps.take(MAX_STEPS).forEach { s ->
+                val off = if (s.withPrev) s.startMs.toLong().coerceIn(0L, 59000L) else 0L
+                val dur = s.durationMs.toLong().coerceIn(1L, 60000L - off)
+                b.addStroke(GestureDescription.StrokeDescription(s.buildPath(), off, dur))
+            }
+            dispatch(b.build())
             done()
         }
     }

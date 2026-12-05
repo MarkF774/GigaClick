@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -24,6 +25,7 @@ import android.view.WindowManager.LayoutParams as LP
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -54,13 +56,14 @@ object Overlay {
     private var recView: RecView? = null
     private var recLp: LP? = null
 
-    private val RED = 0xFFE5484D.toInt()
-    private val GREEN = 0xFF30A46C.toInt()
-    private val GRAY = 0xFF3A3A4C.toInt()
+    private val RED = 0xE6FF5D73.toInt()
+    private val GREEN = 0xE63DDC97.toInt()
+    private val GRAY = 0x26FFFFFF
+    private val ACC = 0xE08B7CFF.toInt()
 
     private val ctx: Context get() = svc!!
     private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
-    private fun accent() = ACCENTS[Store.settings.accent.coerceIn(0, ACCENTS.lastIndex)].toInt()
+    private fun accent() = Pal.accentInt
     private fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
     private fun buzz(v: View) { if (Store.settings.haptic) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
@@ -185,7 +188,7 @@ object Overlay {
         val p = bubbleLp ?: return
         bubble?.let { runCatching { w.removeView(it) } }
         val running = ClickService.running
-        val v = IcoView(ctx, if (running) Ico.STOP else Ico.MENU, if (running) RED else accent(), true)
+        val v = IcoView(ctx, if (running) Ico.STOP else Ico.MENU, if (running) RED else ACC, true)
         v.alpha = 0.92f
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
         v.setOnTouchListener { _, e ->
@@ -224,16 +227,16 @@ object Overlay {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), dp(2), dp(6), dp(2))
-            background = GradientDrawable().apply {
+            val a = (Store.settings.opacity.coerceIn(0.3f, 1f) * 255).toInt()
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(a, 46, 44, 70), Color.argb(a, 14, 14, 24)),
+            ).apply {
                 cornerRadius = dp(26).toFloat()
-                setColor(Color.argb((Store.settings.opacity.coerceIn(0.3f, 1f) * 255).toInt(), 20, 20, 30))
-                setStroke(dp(1), 0x33FFFFFF)
+                setStroke(dp(1), 0x4DFFFFFF)
             }
         }
-        val handle = TextView(c).apply {
-            text = "⋮"; textSize = 20f; setTextColor(0x99FFFFFF.toInt()); gravity = Gravity.CENTER
-            setPadding(dp(8), 0, dp(6), 0)
-        }
+        val handle = GripView(c).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(36)) }
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0
         handle.setOnTouchListener { _, e ->
             val p = panelLp ?: return@setOnTouchListener false
@@ -258,12 +261,24 @@ object Overlay {
                     text = "REC"; setTextColor(RED); textSize = 13f
                     setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(6), 0, dp(6), 0)
                 })
+                val ptOn = Store.settings.passThrough
+                box.addView(TextView(c).apply {
+                    text = if (ptOn) "↗ ON" else "↗ OFF"; textSize = 12f; setTextColor(Color.WHITE)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(6), dp(10), dp(6))
+                    background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(if (ptOn) GREEN else GRAY) }
+                    setOnClickListener {
+                        Store.setSettings(Store.settings.copy(passThrough = !ptOn), false)
+                        toast(S.t(if (!ptOn) "pt_on" else "pt_off"))
+                        rebuildPanel()
+                    }
+                })
             }
             else -> {
                 box.addView(ib(Ico.PLAY, GREEN) { ClickService.instance?.start() })
                 box.addView(ib(Ico.REC, RED) { startRecording() })
-                box.addView(ib(Ico.PLUS, accent()) { addStep(StepType.TAP) })
-                box.addView(ib(Ico.SWIPE, accent()) { addStep(StepType.SWIPE) })
+                box.addView(ib(Ico.PLUS, ACC) { addStep(StepType.TAP) })
+                box.addView(ib(Ico.SWIPE, ACC) { addStep(StepType.SWIPE) })
                 box.addView(ib(Ico.UNDO, GRAY) { removeStep(Store.profile.steps.lastIndex) })
                 box.addView(ib(Ico.OPEN, GRAY) {
                     ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -367,11 +382,11 @@ object Overlay {
         syncMarkers(true)
     }
 
-    private fun passThrough(s: Step) {
-        if (!Store.settings.passThrough) return
+    private fun passThrough(list: List<Step>) {
+        if (!Store.settings.passThrough || list.isEmpty()) return
         setTouchable(false)
         val svc = ClickService.instance
-        if (svc == null) setTouchable(true) else svc.inject(s) { setTouchable(true) }
+        if (svc == null) setTouchable(true) else svc.inject(list) { setTouchable(true) }
     }
 
     private fun setTouchable(t: Boolean) {
@@ -382,87 +397,71 @@ object Overlay {
     }
 
     // ---------- views ----------
-    private enum class Ico { PLAY, STOP, REC, PLUS, SWIPE, UNDO, OPEN, MIN, CLOSE, MENU }
+    private enum class Ico(val res: Int) {
+        PLAY(R.drawable.ic_play), STOP(R.drawable.ic_stop), REC(R.drawable.ic_rec), PLUS(R.drawable.ic_plus),
+        SWIPE(R.drawable.ic_swipe), UNDO(R.drawable.ic_undo), OPEN(R.drawable.ic_open), MIN(R.drawable.ic_minus),
+        CLOSE(R.drawable.ic_close), MENU(R.drawable.ic_menu),
+    }
 
+    /** Кнопка-«стекло»: полупрозрачная заливка, светлая кромка и значок Lucide. */
     private class IcoView(c: Context, val ico: Ico, val bg: Int, val circle: Boolean) : View(c) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val path = Path()
-        private val rect = RectF()
+        private val d: Drawable? = ContextCompat.getDrawable(c, ico.res)?.mutate()?.also { it.setTint(Color.WHITE) }
         override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
         override fun onDraw(cv: Canvas) {
-            val w = width.toFloat(); val h = height.toFloat(); val c = w / 2f
-            p.style = Paint.Style.FILL; p.color = bg; p.alpha = if (isPressed) 160 else 255
-            val r = if (circle) w / 2f else w * 0.32f
+            val w = width.toFloat(); val h = height.toFloat()
+            val r = if (circle) w / 2f else w * 0.34f
+            p.style = Paint.Style.FILL; p.color = bg
+            if (isPressed) p.alpha = (Color.alpha(bg) * 0.55f).toInt()
             cv.drawRoundRect(0f, 0f, w, h, r, r, p)
-            p.alpha = 255; p.color = Color.WHITE
-            val s = w * 0.2f
-            p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.strokeWidth = w * 0.085f
-            when (ico) {
-                Ico.PLAY -> {
-                    path.reset(); path.moveTo(c - s * 0.7f, c - s); path.lineTo(c + s * 1.1f, c); path.lineTo(c - s * 0.7f, c + s); path.close()
-                    p.style = Paint.Style.FILL; cv.drawPath(path, p)
-                }
-                Ico.STOP -> { p.style = Paint.Style.FILL; cv.drawRoundRect(c - s * 0.85f, c - s * 0.85f, c + s * 0.85f, c + s * 0.85f, s * 0.25f, s * 0.25f, p) }
-                Ico.REC -> { p.style = Paint.Style.FILL; cv.drawCircle(c, c, s * 0.95f, p) }
-                Ico.PLUS -> { p.style = Paint.Style.STROKE; cv.drawLine(c - s, c, c + s, c, p); cv.drawLine(c, c - s, c, c + s, p) }
-                Ico.SWIPE -> {
-                    p.style = Paint.Style.STROKE
-                    cv.drawLine(c - s * 1.1f, c, c + s * 1.1f, c, p)
-                    path.reset(); path.moveTo(c + s * 0.3f, c - s * 0.8f); path.lineTo(c + s * 1.1f, c); path.lineTo(c + s * 0.3f, c + s * 0.8f)
-                    cv.drawPath(path, p)
-                }
-                Ico.UNDO -> {
-                    p.style = Paint.Style.STROKE; p.strokeWidth = w * 0.07f
-                    path.reset(); path.moveTo(c - s * 1.2f, c); path.lineTo(c - s * 0.5f, c - s * 0.85f); path.lineTo(c + s * 1.2f, c - s * 0.85f)
-                    path.lineTo(c + s * 1.2f, c + s * 0.85f); path.lineTo(c - s * 0.5f, c + s * 0.85f); path.close()
-                    cv.drawPath(path, p)
-                    cv.drawLine(c - s * 0.05f, c - s * 0.35f, c + s * 0.65f, c + s * 0.35f, p)
-                    cv.drawLine(c - s * 0.05f, c + s * 0.35f, c + s * 0.65f, c - s * 0.35f, p)
-                }
-                Ico.OPEN -> {
-                    p.style = Paint.Style.STROKE; p.strokeWidth = w * 0.07f
-                    rect.set(c - s, c - s, c + s, c + s); cv.drawRoundRect(rect, s * 0.3f, s * 0.3f, p)
-                    cv.drawLine(c - s, c - s * 0.35f, c + s, c - s * 0.35f, p)
-                }
-                Ico.MIN -> { p.style = Paint.Style.STROKE; cv.drawLine(c - s, c, c + s, c, p) }
-                Ico.CLOSE -> {
-                    p.style = Paint.Style.STROKE
-                    cv.drawLine(c - s * 0.8f, c - s * 0.8f, c + s * 0.8f, c + s * 0.8f, p)
-                    cv.drawLine(c - s * 0.8f, c + s * 0.8f, c + s * 0.8f, c - s * 0.8f, p)
-                }
-                Ico.MENU -> {
-                    p.style = Paint.Style.STROKE
-                    cv.drawLine(c - s, c - s * 0.7f, c + s, c - s * 0.7f, p)
-                    cv.drawLine(c - s, c, c + s, c, p)
-                    cv.drawLine(c - s, c + s * 0.7f, c + s, c + s * 0.7f, p)
-                }
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = 0x40FFFFFF
+            cv.drawRoundRect(0.75f, 0.75f, w - 0.75f, h - 0.75f, r, r, p)
+            d?.let {
+                val pad = (w * 0.26f).toInt()
+                it.setBounds(pad, pad, (w - pad).toInt(), (h - pad).toInt())
+                it.draw(cv)
             }
         }
     }
 
+    private class GripView(c: Context) : View(c) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x88FFFFFF.toInt() }
+        override fun onDraw(cv: Canvas) {
+            val cx = width / 2f; val cy = height / 2f; val g = width * 0.2f
+            for (i in -1..1) { cv.drawCircle(cx - g, cy + i * g * 1.6f, g * 0.45f, p); cv.drawCircle(cx + g, cy + i * g * 1.6f, g * 0.45f, p) }
+        }
+    }
+
+    private class Trail(val startT: Long) {
+        val pts = ArrayList<Float>()
+        var endT = 0L
+    }
+
+    /** Запись мультитача: каждый палец — своя траектория со своим временем старта и конца. */
     private class RecView(c: Context) : View(c) {
         val steps = ArrayList<Step>()
-        private val trail = ArrayList<Float>()
+        private val active = HashMap<Int, Trail>()
+        private val done = ArrayList<Trail>()
         private val off = IntArray(2)
-        private var t0 = 0L
-        private var lastUp = 0L
-        private var active = false
+        private var lastEnd = 0L
         private val density = c.resources.displayMetrics.density
         private val minDist = 5f * density
         private val slop = ViewConfiguration.get(c).scaledTouchSlop
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val tp = Path()
 
-        private fun add(x: Float, y: Float, force: Boolean = false) {
-            val n = trail.size
-            if (n == 0) { trail.add(x); trail.add(y); return }
-            val d = hypot(x - trail[n - 2], y - trail[n - 1])
-            if ((force && d > 0.5f) || d >= minDist) { trail.add(x); trail.add(y) }
+        private fun addPt(t: Trail, x: Float, y: Float, force: Boolean = false) {
+            val p = t.pts
+            val n = p.size
+            if (n == 0) { p.add(x); p.add(y); return }
+            val d = hypot(x - p[n - 2], y - p[n - 1])
+            if ((force && d > 0.5f) || d >= minDist) { p.add(x); p.add(y) }
         }
 
-        private fun length(): Float {
+        private fun length(t: Trail): Float {
+            val p = t.pts
             var l = 0f; var i = 2
-            while (i + 1 < trail.size) { l += hypot(trail[i] - trail[i - 2], trail[i + 1] - trail[i - 1]); i += 2 }
+            while (i + 1 < p.size) { l += hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); i += 2 }
             return l
         }
 
@@ -477,50 +476,88 @@ object Overlay {
             return out
         }
 
+        private fun startTrail(e: MotionEvent, idx: Int, now: Long) {
+            val t = Trail(now)
+            addPt(t, e.getX(idx) + off[0], e.getY(idx) + off[1])
+            active[e.getPointerId(idx)] = t
+        }
+
+        private fun endTrail(e: MotionEvent, idx: Int, now: Long) {
+            val t = active.remove(e.getPointerId(idx)) ?: return
+            addPt(t, e.getX(idx) + off[0], e.getY(idx) + off[1], true)
+            t.endT = now
+            done.add(t)
+        }
+
+        private fun finishSession(now: Long) {
+            if (done.isEmpty()) return
+            val list = done.sortedBy { it.startT }
+            val base = list[0].startT
+            val created = ArrayList<Step>()
+            for (t in list) {
+                val p = t.pts
+                if (p.size < 2) continue
+                val sx = p[0]; val sy = p[1]
+                val ex = p[p.size - 2]; val ey = p[p.size - 1]
+                val dur = (t.endT - t.startT).toInt().coerceIn(20, 60000)
+                val offset = (t.startT - base).toInt()
+                val withPrev = created.isNotEmpty()
+                created.add(
+                    if (length(t) > slop * 2) Step(StepType.SWIPE, sx, sy, ex, ey, dur, 300, withPrev, thin(p, 200), offset)
+                    else Step(StepType.TAP, sx, sy, sx, sy, dur, 300, withPrev, emptyList(), offset)
+                )
+            }
+            done.clear()
+            lastEnd = now
+            if (created.isNotEmpty() && steps.size + created.size <= MAX_REC) {
+                steps.addAll(created)
+                Overlay.passThrough(created)
+            }
+        }
+
         override fun onDraw(cv: Canvas) {
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 8f; paint.color = 0xAAFF3B30.toInt()
             cv.drawRect(4f, 4f, width - 4f, height - 4f, paint)
-            if (active && trail.size >= 2) {
-                paint.strokeWidth = 10f; paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
-                paint.color = 0xCCFF3B30.toInt()
-                tp.reset(); tp.moveTo(trail[0] - off[0], trail[1] - off[1])
+            paint.strokeWidth = 10f; paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+            for (t in active.values + done) {
+                val p = t.pts
+                if (p.size < 2) continue
+                paint.style = Paint.Style.STROKE; paint.color = 0xCCFF3B30.toInt()
+                tp.reset(); tp.moveTo(p[0] - off[0], p[1] - off[1])
                 var i = 2
-                while (i + 1 < trail.size) { tp.lineTo(trail[i] - off[0], trail[i + 1] - off[1]); i += 2 }
+                while (i + 1 < p.size) { tp.lineTo(p[i] - off[0], p[i + 1] - off[1]); i += 2 }
                 cv.drawPath(tp, paint)
                 paint.style = Paint.Style.FILL; paint.color = 0x88FF3B30.toInt()
-                cv.drawCircle(trail[trail.size - 2] - off[0], trail[trail.size - 1] - off[1], 34f, paint)
+                cv.drawCircle(p[p.size - 2] - off[0], p[p.size - 1] - off[1], 34f, paint)
             }
         }
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            val now = SystemClock.elapsedRealtime()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     getLocationOnScreen(off)
-                    trail.clear(); active = true
-                    t0 = SystemClock.elapsedRealtime()
-                    add(e.x + off[0], e.y + off[1])
+                    active.clear(); done.clear()
                     if (steps.isNotEmpty()) {
-                        steps[steps.lastIndex] = steps.last().copy(delayMs = (t0 - lastUp).toInt().coerceAtLeast(0))
+                        steps[steps.lastIndex] = steps.last().copy(delayMs = (now - lastEnd).toInt().coerceAtLeast(0))
                     }
+                    startTrail(e, 0, now)
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (active.size + done.size < MAX_STEPS) startTrail(e, e.actionIndex, now)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    for (h in 0 until e.historySize) add(e.getHistoricalX(h) + off[0], e.getHistoricalY(h) + off[1])
-                    add(e.x + off[0], e.y + off[1])
+                    for (i in 0 until e.pointerCount) {
+                        val t = active[e.getPointerId(i)] ?: continue
+                        for (h in 0 until e.historySize) {
+                            addPt(t, e.getHistoricalX(i, h) + off[0], e.getHistoricalY(i, h) + off[1])
+                        }
+                        addPt(t, e.getX(i) + off[0], e.getY(i) + off[1])
+                    }
                 }
-                MotionEvent.ACTION_UP -> {
-                    add(e.x + off[0], e.y + off[1], true)
-                    active = false
-                    val now = SystemClock.elapsedRealtime()
-                    val dur = (now - t0).toInt().coerceIn(20, 60000)
-                    val sx = trail[0]; val sy = trail[1]
-                    val ex = trail[trail.size - 2]; val ey = trail[trail.size - 1]
-                    val s = if (length() > slop * 2) {
-                        Step(StepType.SWIPE, sx, sy, ex, ey, dur, 300, false, thin(trail, 200))
-                    } else Step(StepType.TAP, sx, sy, sx, sy, dur, 300)
-                    lastUp = now
-                    if (steps.size < MAX_REC) { steps.add(s); Overlay.passThrough(s) }
-                }
-                MotionEvent.ACTION_CANCEL -> active = false
+                MotionEvent.ACTION_POINTER_UP -> endTrail(e, e.actionIndex, now)
+                MotionEvent.ACTION_UP -> { endTrail(e, e.actionIndex, now); finishSession(now) }
+                MotionEvent.ACTION_CANCEL -> { active.clear(); done.clear() }
             }
             invalidate()
             return true
@@ -532,7 +569,7 @@ object Overlay {
             strokeWidth = 6f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
         override fun onDraw(cv: Canvas) {
-            val col = ACCENTS[Store.settings.accent.coerceIn(0, ACCENTS.lastIndex)].toInt() and 0x00FFFFFF
+            val col = Pal.accentInt and 0x00FFFFFF
             for (s in Store.profile.steps) if (s.type == StepType.SWIPE) {
                 paint.style = Paint.Style.STROKE; paint.color = col or 0xB0000000.toInt()
                 cv.drawPath(s.buildPath(), paint)

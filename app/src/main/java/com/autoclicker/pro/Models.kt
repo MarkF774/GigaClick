@@ -9,8 +9,6 @@ import kotlin.math.roundToInt
 const val MAX_STEPS = 10   // точек вручную / одновременных касаний в группе
 const val MAX_REC = 100    // лимит записи
 
-val ACCENTS = listOf(0xFF7C6CFF, 0xFF00C9A7, 0xFF3D9DF5, 0xFFFF7A59, 0xFFFF5C9A, 0xFFFFC145)
-
 enum class StepType { TAP, SWIPE }
 
 data class Step(
@@ -21,11 +19,12 @@ data class Step(
     val delayMs: Int = 300,     // пауза после шага
     val withPrev: Boolean = false, // выполнить одновременно с предыдущим (мультитач)
     val path: List<Float> = emptyList(), // записанная траектория свайпа [x0,y0,x1,y1,...]
+    val startMs: Int = 0,        // для «с предыдущим»: сдвиг старта внутри группы (мультитач)
 ) {
     fun toJson(): JSONObject = JSONObject().put("t", type.name)
         .put("x", x.toDouble()).put("y", y.toDouble())
         .put("x2", x2.toDouble()).put("y2", y2.toDouble())
-        .put("d", durationMs).put("w", delayMs).put("p", withPrev)
+        .put("o", startMs).put("d", durationMs).put("w", delayMs).put("p", withPrev)
         .also { if (path.size >= 4) it.put("pts", path.chunked(2).joinToString(";") { c -> "${c[0].roundToInt()},${c[1].roundToInt()}" }) }
 
     companion object {
@@ -34,7 +33,8 @@ data class Step(
             o.optDouble("x", 540.0).toFloat(), o.optDouble("y", 1200.0).toFloat(),
             o.optDouble("x2", 540.0).toFloat(), o.optDouble("y2", 1200.0).toFloat(),
             o.optInt("d", 50), o.optInt("w", 300), o.optBoolean("p", false),
-            parsePts(o.optString("pts", ""))
+            parsePts(o.optString("pts", "")),
+            o.optInt("o", 0)
         )
 
         private fun parsePts(s: String): List<Float> {

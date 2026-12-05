@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+# никогда не коммитьте ключи подписи
+*.jks
+*.keystore
+keystore.properties
+signing/
