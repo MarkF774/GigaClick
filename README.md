@@ -17,8 +17,5 @@
 - Тема: система/светлая/тёмная, AMOLED, 6 акцентов; язык RU/EN
 
 ## GitHub Actions
-- `build-apk.yml` — сборка APK на каждый push в main / вручную / по тегу `v*` (APK в Artifacts, по тегу — в Releases).
-- `update-from-zip.yml` — закинул `updates/что-угодно.zip` → файлы заменились, zip удалён, сборка запущена.
-  Вручную: Actions → Update from ZIP → Run workflow (можно включить «удалять отсутствующие в архиве»).
-  Папки `.github/`, `updates/`, `local.properties` и ключи (`*.jks`) архивом не перезаписываются.
-- Settings → Actions → General → Workflow permissions → **Read and write permissions**.
+- `unzip.yml` — распаковывает zip из корня репозитория и запускает `release.yml`.
+- `release.yml` — собирает APK и кладёт его в Releases.

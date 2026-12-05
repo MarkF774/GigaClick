@@ -2,6 +2,8 @@ package com.autoclicker.pro
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +13,8 @@ import org.json.JSONObject
 
 object Store {
     private var sp: SharedPreferences? = null
+    private val h = Handler(Looper.getMainLooper())
+    private val saveRun = Runnable { writeNow() }
 
     var profiles by mutableStateOf(listOf(Profile()))
         private set
@@ -36,7 +40,9 @@ object Store {
         }
     }
 
-    private fun save() {
+    private fun save() { h.removeCallbacks(saveRun); h.postDelayed(saveRun, 400) }
+
+    private fun writeNow() {
         sp?.edit()
             ?.putString("profiles", JSONArray(profiles.map { it.toJson() }).toString())
             ?.putInt("current", current)
@@ -62,7 +68,7 @@ object Store {
 
     fun setSettings(s: AppSettings, refresh: Boolean = true) {
         settings = s; save()
-        if (refresh) Overlay.refresh()
+        if (refresh) Overlay.refreshAll()
     }
 
     fun nextName() = "Profile ${profiles.size + 1}"

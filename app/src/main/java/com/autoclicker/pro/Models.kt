@@ -1,8 +1,10 @@
 package com.autoclicker.pro
 
+import android.graphics.Path
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.roundToInt
 
 const val MAX_STEPS = 10   // точек вручную / одновременных касаний в группе
 const val MAX_REC = 100    // лимит записи
@@ -18,19 +20,29 @@ data class Step(
     val durationMs: Int = 50,   // длительность нажатия / свайпа
     val delayMs: Int = 300,     // пауза после шага
     val withPrev: Boolean = false, // выполнить одновременно с предыдущим (мультитач)
+    val path: List<Float> = emptyList(), // записанная траектория свайпа [x0,y0,x1,y1,...]
 ) {
     fun toJson(): JSONObject = JSONObject().put("t", type.name)
         .put("x", x.toDouble()).put("y", y.toDouble())
         .put("x2", x2.toDouble()).put("y2", y2.toDouble())
         .put("d", durationMs).put("w", delayMs).put("p", withPrev)
+        .also { if (path.size >= 4) it.put("pts", path.chunked(2).joinToString(";") { c -> "${c[0].roundToInt()},${c[1].roundToInt()}" }) }
 
     companion object {
         fun fromJson(o: JSONObject) = Step(
             runCatching { StepType.valueOf(o.optString("t")) }.getOrDefault(StepType.TAP),
             o.optDouble("x", 540.0).toFloat(), o.optDouble("y", 1200.0).toFloat(),
             o.optDouble("x2", 540.0).toFloat(), o.optDouble("y2", 1200.0).toFloat(),
-            o.optInt("d", 50), o.optInt("w", 300), o.optBoolean("p", false)
+            o.optInt("d", 50), o.optInt("w", 300), o.optBoolean("p", false),
+            parsePts(o.optString("pts", ""))
         )
+
+        private fun parsePts(s: String): List<Float> {
+            if (s.isBlank()) return emptyList()
+            return runCatching {
+                s.split(";").flatMap { p -> p.split(",").map { it.toFloat() } }
+            }.getOrDefault(emptyList())
+        }
     }
 }
 
@@ -88,3 +100,25 @@ data class AppSettings(
         }
     }
 }
+
+/** Путь жеста (с учётом записанной траектории). Смещение dx/dy — для разброса; координаты не уходят в минус. */
+fun Step.buildPath(dx: Float = 0f, dy: Float = 0f): Path = Path().apply {
+    fun c(v: Float) = v.coerceAtLeast(0f)
+    if (path.size >= 4) {
+        moveTo(c(path[0] + dx), c(path[1] + dy))
+        var i = 2
+        while (i + 1 < path.size) { lineTo(c(path[i] + dx), c(path[i + 1] + dy)); i += 2 }
+    } else {
+        moveTo(c(x + dx), c(y + dy))
+        if (type == StepType.SWIPE) lineTo(c(x2 + dx), c(y2 + dy))
+    }
+}
+
+fun Step.translated(dx: Float, dy: Float) = copy(
+    x = x + dx, y = y + dy, x2 = x2 + dx, y2 = y2 + dy,
+    path = path.mapIndexed { i, v -> if (i % 2 == 0) v + dx else v + dy },
+)
+
+/** Перемещение «начала»: у прямого свайпа двигается только начало, у тапа и кривой — весь жест. */
+fun Step.withStart(nx: Float, ny: Float): Step =
+    if (type == StepType.SWIPE && path.isEmpty()) copy(x = nx, y = ny) else translated(nx - x, ny - y)

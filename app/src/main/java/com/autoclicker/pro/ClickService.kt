@@ -86,7 +86,7 @@ class ClickService : AccessibilityService() {
             val f = if (p.timeJitterPct > 0) 1.0 + Random.nextDouble(-1.0, 1.0) * p.timeJitterPct / 100.0 else 1.0
             return (v * f).toLong().coerceAtLeast(1)
         }
-        fun pj(v: Float): Float = if (p.jitterPx > 0) v + Random.nextInt(-p.jitterPx, p.jitterPx + 1) else v
+        fun jit(): Float = if (p.jitterPx > 0) Random.nextInt(-p.jitterPx, p.jitterPx + 1).toFloat() else 0f
 
         if (p.startDelayMs > 0) delay(p.startDelayMs.toLong())
         val t0 = SystemClock.elapsedRealtime()
@@ -96,11 +96,7 @@ class ClickService : AccessibilityService() {
                 if (p.stopAfterSec > 0 && SystemClock.elapsedRealtime() - t0 >= p.stopAfterSec * 1000L) return
                 val b = GestureDescription.Builder()
                 for (s in g) {
-                    val path = Path().apply {
-                        moveTo(pj(s.x), pj(s.y))
-                        if (s.type == StepType.SWIPE) lineTo(pj(s.x2), pj(s.y2))
-                    }
-                    b.addStroke(GestureDescription.StrokeDescription(path, 0, tj((s.durationMs / sp).toLong()).coerceIn(1, 60000)))
+                    b.addStroke(GestureDescription.StrokeDescription(s.buildPath(jit(), jit()), 0, tj((s.durationMs / sp).toLong()).coerceIn(1, 60000)))
                 }
                 val ok = dispatch(b.build())
                 if (!ok) delay(50)
@@ -123,12 +119,8 @@ class ClickService : AccessibilityService() {
     /** Повтор одного записанного касания в приложение под оверлеем. */
     fun inject(s: Step, done: () -> Unit) {
         scope.launch {
-            val path = Path().apply {
-                moveTo(s.x, s.y)
-                if (s.type == StepType.SWIPE) lineTo(s.x2, s.y2)
-            }
             val g = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0, s.durationMs.toLong().coerceIn(1, 60000)))
+                .addStroke(GestureDescription.StrokeDescription(s.buildPath(), 0, s.durationMs.toLong().coerceIn(1, 60000)))
                 .build()
             dispatch(g)
             done()
