@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AutoClicker Pro</string>
+    <string name="service_desc">Performs taps and swipes on your behalf (auto clicker) / Выполняет касания и свайпы (автокликер)</string>
+</resources>
